@@ -1,0 +1,351 @@
+
+<style>
+* { box-sizing: border-box; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
+.totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 20px; }
+.metric { background: var(--color-background-secondary); border-radius: 8px; padding: 12px 14px; }
+.metric-label { font-size: 11px; color: var(--color-text-secondary); margin-bottom: 4px; }
+.metric-val { font-size: 22px; font-weight: 500; color: var(--color-text-primary); }
+.metric-sub { font-size: 11px; color: var(--color-text-secondary); margin-top: 2px; }
+.verticals { display: flex; flex-direction: column; gap: 2px; }
+.vrow { background: var(--color-background-primary); border: 0.5px solid var(--color-border-tertiary); border-radius: 8px; overflow: hidden; }
+.vrow-header { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 8px; padding: 10px 14px; cursor: pointer; user-select: none; }
+.vrow-header:hover { background: var(--color-background-secondary); }
+.vname { font-size: 13px; font-weight: 500; color: var(--color-text-primary); }
+.vtag { font-size: 10px; padding: 2px 7px; border-radius: 4px; font-weight: 500; }
+.tag-entry { background: #E1F5EE; color: #085041; }
+.tag-infra { background: #E6F1FB; color: #0C447C; }
+.tag-gov { background: #EEEDFE; color: #3C3489; }
+.tag-other { background: #F1EFE8; color: #444441; }
+.vsize { font-size: 13px; font-weight: 500; color: var(--color-text-primary); min-width: 60px; text-align: right; }
+.vsize.changed { color: #854F0B; }
+.vdetail { padding: 0 14px 14px; border-top: 0.5px solid var(--color-border-tertiary); display: none; }
+.vdetail.open { display: block; }
+.assumption-row { display: grid; grid-template-columns: 160px 1fr 80px; align-items: center; gap: 10px; margin-top: 10px; }
+.alabel { font-size: 12px; color: var(--color-text-secondary); }
+.aval { font-size: 12px; font-weight: 500; color: var(--color-text-primary); text-align: right; }
+.source-note { font-size: 11px; color: var(--color-text-secondary); margin-top: 10px; padding-top: 8px; border-top: 0.5px solid var(--color-border-tertiary); }
+.reset-btn { font-size: 11px; color: var(--color-text-secondary); background: none; border: 0.5px solid var(--color-border-secondary); border-radius: 4px; padding: 2px 8px; cursor: pointer; margin-left: 8px; }
+.chevron { font-size: 11px; color: var(--color-text-secondary); transition: transform 0.15s; display: inline-block; }
+.chevron.open { transform: rotate(90deg); }
+.bar-bg { height: 4px; background: var(--color-border-tertiary); border-radius: 2px; flex: 1; overflow: hidden; }
+.bar-fill { height: 100%; border-radius: 2px; transition: width 0.3s; }
+</style>
+
+<h2 class="sr-only">Interactive Terranova market size model — adjust assumptions to see how market size changes across 12 verticals.</h2>
+
+<div class="totals">
+  <div class="metric">
+    <div class="metric-label">total addressable market</div>
+    <div class="metric-val" id="grand-total">$2.54T</div>
+    <div class="metric-sub">U.S. only · at-risk assets</div>
+  </div>
+  <div class="metric">
+    <div class="metric-label">vs. base case</div>
+    <div class="metric-val" id="delta-val">—</div>
+    <div class="metric-sub" id="delta-sub">adjust any assumption below</div>
+  </div>
+  <div class="metric">
+    <div class="metric-label">largest vertical</div>
+    <div class="metric-val" id="largest-v">Roads</div>
+    <div class="metric-sub" id="largest-v-val">$1,500B</div>
+  </div>
+</div>
+
+<div style="display:flex; align-items:center; gap:8px; margin-bottom:10px;">
+  <span style="font-size:12px; color:var(--color-text-secondary);">Click any row to see and adjust the underlying assumptions</span>
+  <button class="reset-btn" id="reset-all">Reset all</button>
+</div>
+
+<div class="verticals" id="verticals-list"></div>
+
+<div style="display:flex; flex-wrap:wrap; gap:14px; margin-top:14px; font-size:11px; color:var(--color-text-secondary);">
+  <span style="display:flex;align-items:center;gap:4px;"><span style="width:8px;height:8px;border-radius:2px;background:#1D9E75;"></span>Primary entry</span>
+  <span style="display:flex;align-items:center;gap:4px;"><span style="width:8px;height:8px;border-radius:2px;background:#378ADD;"></span>Infrastructure</span>
+  <span style="display:flex;align-items:center;gap:4px;"><span style="width:8px;height:8px;border-radius:2px;background:#7F77DD;"></span>Defense / gov</span>
+  <span style="display:flex;align-items:center;gap:4px;"><span style="width:8px;height:8px;border-radius:2px;background:#888780;"></span>Other</span>
+  <span style="margin-left:auto;">Source: Terranova Bottoms Up.pdf</span>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script>
+const BASE = [
+  {
+    name: 'Highways & roads', tag: 'infra', color: '#378ADD',
+    assumptions: [
+      { key: 'miles', label: 'miles at immediate risk', default: 60000, min: 10000, max: 120000, step: 1000, fmt: 'miles', unit: 'miles' },
+      { key: 'cost', label: 'conventional cost/mile', default: 25, min: 5, max: 100, step: 1, fmt: '$M', unit: 'M/mi' }
+    ],
+    calc: (a) => a.miles * a.cost / 1000,
+    source: 'EPA coastal roads data · Florida Keys $25M/mi benchmark'
+  },
+  {
+    name: 'Residential property', tag: 'infra', color: '#378ADD',
+    assumptions: [
+      { key: 'acres', label: 'acres in flood zones', default: 2.1, min: 0.5, max: 5, step: 0.1, fmt: 'M acres', unit: 'M acres' },
+      { key: 'lift', label: 'avg lift needed (acre-ft/acre)', default: 2, min: 1, max: 4, step: 0.5, fmt: 'AF', unit: 'AF/acre' },
+      { key: 'price', label: 'price/acre-foot ($K)', default: 60, min: 20, max: 150, step: 5, fmt: '$K', unit: 'K/AF' }
+    ],
+    calc: (a) => a.acres * a.lift * a.price / 1000,
+    source: 'AGU flood zone development study 2001–2019'
+  },
+  {
+    name: 'Rail', tag: 'infra', color: '#378ADD',
+    assumptions: [
+      { key: 'miles', label: 'miles vulnerable', default: 10000, min: 2000, max: 25000, step: 500, fmt: 'miles', unit: 'miles' },
+      { key: 'cost', label: 'conventional cost/mile ($M)', default: 20, min: 5, max: 60, step: 1, fmt: '$M', unit: 'M/mi' }
+    ],
+    calc: (a) => a.miles * a.cost / 1000,
+    source: 'NCA 2009 transportation vulnerability report'
+  },
+  {
+    name: 'Levees & coastal defense', tag: 'infra', color: '#378ADD',
+    assumptions: [
+      { key: 'pct', label: '% of 23,000 mi needing lift', default: 10, min: 1, max: 30, step: 1, fmt: '%', unit: '%' },
+      { key: 'cost', label: 'conventional cost/mile ($M)', default: 53.5, min: 10, max: 100, step: 0.5, fmt: '$M', unit: 'M/mi' },
+      { key: 'shore', label: 'shoreline interface (miles)', default: 6600, min: 1000, max: 15000, step: 100, fmt: 'miles', unit: 'miles' }
+    ],
+    calc: (a) => (23000 * a.pct/100 * a.cost + a.shore * 10.8) / 1000,
+    source: 'USACE levee database · New Orleans $53.5M/mi · NOAA shoreline data'
+  },
+  {
+    name: 'Agricultural peatlands', tag: 'other', color: '#888780',
+    assumptions: [
+      { key: 'acres', label: 'subsided acres (M)', default: 1, min: 0.2, max: 2, step: 0.1, fmt: 'M acres', unit: 'M acres' },
+      { key: 'lift', label: 'avg lift (acre-ft/acre)', default: 2, min: 1, max: 4, step: 0.5, fmt: 'AF', unit: 'AF/acre' },
+      { key: 'price', label: 'price/acre-foot ($K)', default: 40, min: 10, max: 80, step: 5, fmt: '$K', unit: 'K/AF' }
+    ],
+    calc: (a) => a.acres * a.lift * a.price / 1000,
+    source: 'Delta Council CA peatland subsidence data · USGS Everglades study'
+  },
+  {
+    name: 'Electrical substations', tag: 'infra', color: '#378ADD',
+    assumptions: [
+      { key: 'sites', label: 'substations in flood zones', default: 20000, min: 5000, max: 40000, step: 1000, fmt: 'sites', unit: 'sites' },
+      { key: 'cost', label: 'cost per site ($M)', default: 5, min: 1, max: 20, step: 0.5, fmt: '$M', unit: 'M/site' }
+    ],
+    calc: (a) => a.sites * a.cost / 1000,
+    source: 'Axios / UCS flood risk critical infrastructure data'
+  },
+  {
+    name: 'DoD & military', tag: 'gov', color: '#7F77DD',
+    assumptions: [
+      { key: 'us_bases', label: 'U.S. bases at risk', default: 128, min: 30, max: 200, step: 5, fmt: 'bases', unit: 'bases' },
+      { key: 'us_cost', label: 'cost per U.S. base ($M)', default: 300, min: 100, max: 600, step: 25, fmt: '$M', unit: 'M/base' },
+      { key: 'intl', label: 'overseas bases at risk', default: 20, min: 5, max: 40, step: 1, fmt: 'bases', unit: 'bases' },
+      { key: 'intl_cost', label: 'cost per overseas base ($M)', default: 400, min: 100, max: 800, step: 25, fmt: '$M', unit: 'M/base' }
+    ],
+    calc: (a) => (a.us_bases * a.us_cost + a.intl * a.intl_cost) / 1000,
+    source: 'UCSUSA military SLR report · CRS overseas bases · GAO benchmarks'
+  },
+  {
+    name: 'Wetland banking', tag: 'entry', color: '#1D9E75',
+    assumptions: [
+      { key: 'acres', label: 'active/pending bank acres', default: 80000, min: 20000, max: 200000, step: 5000, fmt: 'acres', unit: 'acres' },
+      { key: 'cost', label: 'cost per acre ($K)', default: 500, min: 100, max: 1000, step: 25, fmt: '$K', unit: 'K/acre' }
+    ],
+    calc: (a) => a.acres * a.cost / 1e6,
+    source: 'SF Bay Restore 100,000 acres tidal marsh initiative'
+  },
+  {
+    name: 'Superfund sites', tag: 'other', color: '#888780',
+    assumptions: [
+      { key: 'sites', label: 'Superfund sites in flood zones', default: 500, min: 100, max: 1000, step: 25, fmt: 'sites', unit: 'sites' },
+      { key: 'cost', label: 'cost per site ($M)', default: 100, min: 25, max: 300, step: 10, fmt: '$M', unit: 'M/site' }
+    ],
+    calc: (a) => a.sites * a.cost / 1000,
+    source: 'CBS News / GAO — 500+ Superfund sites in flood risk zones'
+  },
+  {
+    name: 'Airports', tag: 'infra', color: '#378ADD',
+    assumptions: [
+      { key: 'airports', label: 'airports with flood vulnerability', default: 40, min: 10, max: 80, step: 5, fmt: 'airports', unit: 'airports' },
+      { key: 'cost', label: 'cost per airport ($M)', default: 600, min: 100, max: 1500, step: 25, fmt: '$M', unit: 'M/airport' }
+    ],
+    calc: (a) => a.airports * a.cost / 1000,
+    source: 'Science Daily — 39 major airports at risk · SFO $600M benchmark'
+  },
+  {
+    name: 'Aqueducts', tag: 'other', color: '#888780',
+    assumptions: [
+      { key: 'miles', label: 'miles severely subsided', default: 200, min: 50, max: 500, step: 10, fmt: 'miles', unit: 'miles' },
+      { key: 'cost', label: 'restoration cost/mile ($M)', default: 15, min: 5, max: 40, step: 1, fmt: '$M', unit: 'M/mi' }
+    ],
+    calc: (a) => a.miles * a.cost / 1000,
+    source: "Maven's Notebook — CA Aqueduct subsidence · Friant-Kern precedent"
+  },
+  {
+    name: 'Artificial islands', tag: 'other', color: '#888780',
+    assumptions: [
+      { key: 'acres', label: 'acres planned / historical', default: 2000, min: 500, max: 10000, step: 250, fmt: 'acres', unit: 'acres' },
+      { key: 'cost', label: 'cost per acre ($M)', default: 1, min: 0.25, max: 3, step: 0.25, fmt: '$M', unit: 'M/acre' }
+    ],
+    calc: (a) => a.acres * a.cost / 1000,
+    source: 'FWS Poplar Island · Treasure Island project data'
+  }
+];
+
+const tagMap = { entry: 'entry', infra: 'infra', gov: 'gov', other: 'other' };
+const tagLabel = { entry: 'Primary entry', infra: 'Infrastructure', gov: 'Defense / gov', other: 'Other' };
+const tagClass = { entry: 'tag-entry', infra: 'tag-infra', gov: 'tag-gov', other: 'tag-other' };
+
+let state = BASE.map(v => {
+  const vals = {};
+  v.assumptions.forEach(a => vals[a.key] = a.default);
+  return vals;
+});
+
+function fmtB(b) {
+  if (b >= 1000) return '$' + (b/1000).toFixed(2) + 'T';
+  if (b >= 1) return '$' + Math.round(b) + 'B';
+  return '$' + (b * 1000).toFixed(0) + 'M';
+}
+
+function fmtVal(val, fmt) {
+  if (fmt === '$M') return '$' + val.toFixed(1) + 'M';
+  if (fmt === '$K') return '$' + val.toFixed(0) + 'K';
+  if (fmt === 'miles') return val.toLocaleString() + ' mi';
+  if (fmt === '%') return val + '%';
+  if (fmt === 'M acres') return val.toFixed(1) + 'M ac';
+  if (fmt === 'AF') return val.toFixed(1) + ' AF';
+  if (fmt === 'sites') return val.toLocaleString();
+  if (fmt === 'bases') return val.toLocaleString();
+  if (fmt === 'airports') return val.toLocaleString();
+  if (fmt === 'acres') return val.toLocaleString() + ' ac';
+  return val;
+}
+
+function calcAll() {
+  return BASE.map((v, i) => v.calc(state[i]));
+}
+
+function updateTotals(vals) {
+  const total = vals.reduce((s, v) => s + v, 0);
+  const baseTotal = BASE.map((v, i) => {
+    const def = {}; v.assumptions.forEach(a => def[a.key] = a.default);
+    return v.calc(def);
+  }).reduce((s, v) => s + v, 0);
+
+  document.getElementById('grand-total').textContent = fmtB(total);
+
+  const delta = total - baseTotal;
+  const dEl = document.getElementById('delta-val');
+  const dSub = document.getElementById('delta-sub');
+  if (Math.abs(delta) < 0.5) {
+    dEl.textContent = '—'; dEl.style.color = 'var(--color-text-primary)';
+    dSub.textContent = 'adjust any assumption below';
+  } else {
+    dEl.textContent = (delta > 0 ? '+' : '') + fmtB(delta);
+    dEl.style.color = delta > 0 ? '#0F6E56' : '#993C1D';
+    dSub.textContent = 'vs. base case';
+  }
+
+  const maxI = vals.indexOf(Math.max(...vals));
+  document.getElementById('largest-v').textContent = BASE[maxI].name.split(' ')[0] + '…';
+  document.getElementById('largest-v-val').textContent = fmtB(vals[maxI]);
+}
+
+function renderRows() {
+  const vals = calcAll();
+  const maxVal = Math.max(...vals);
+  const list = document.getElementById('verticals-list');
+  list.innerHTML = '';
+
+  BASE.forEach((v, i) => {
+    const val = vals[i];
+    const isDefault = v.assumptions.every(a => state[i][a.key] === a.default);
+    const pct = Math.round((val / maxVal) * 100);
+
+    const row = document.createElement('div');
+    row.className = 'vrow';
+
+    const header = document.createElement('div');
+    header.className = 'vrow-header';
+    header.innerHTML = `
+      <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+        <span class="chevron" id="chev-${i}">▶</span>
+        <span class="vname">${v.name}</span>
+        <span class="vtag ${tagClass[v.tag]}">${tagLabel[v.tag]}</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;flex:1;min-width:60px;max-width:120px;">
+        <div class="bar-bg"><div class="bar-fill" style="width:${pct}%;background:${v.color};"></div></div>
+      </div>
+      <div class="vsize${isDefault ? '' : ' changed'}" id="vsize-${i}">${fmtB(val)}</div>
+    `;
+
+    const detail = document.createElement('div');
+    detail.className = 'vdetail';
+    detail.id = `detail-${i}`;
+
+    let detailHTML = '';
+    v.assumptions.forEach(a => {
+      const cur = state[i][a.key];
+      detailHTML += `
+        <div class="assumption-row">
+          <span class="alabel">${a.label}</span>
+          <input type="range" min="${a.min}" max="${a.max}" step="${a.step}" value="${cur}"
+            style="flex:1;" oninput="handleSlider(${i},'${a.key}',this.value,this)" />
+          <span class="aval" id="aval-${i}-${a.key}">${fmtVal(cur, a.fmt)}</span>
+        </div>`;
+    });
+    detailHTML += `<div class="source-note">${v.source}
+      <button class="reset-btn" onclick="resetRow(${i})">Reset to default</button>
+    </div>`;
+    detail.innerHTML = detailHTML;
+
+    header.addEventListener('click', () => {
+      const d = document.getElementById(`detail-${i}`);
+      const c = document.getElementById(`chev-${i}`);
+      const open = d.classList.contains('open');
+      d.classList.toggle('open', !open);
+      c.classList.toggle('open', !open);
+    });
+
+    row.appendChild(header);
+    row.appendChild(detail);
+    list.appendChild(row);
+  });
+
+  updateTotals(vals);
+}
+
+window.handleSlider = function(i, key, val, el) {
+  const a = BASE[i].assumptions.find(x => x.key === key);
+  const parsed = parseFloat(val);
+  state[i][key] = parsed;
+  document.getElementById(`aval-${i}-${key}`).textContent = fmtVal(parsed, a.fmt);
+
+  const vals = calcAll();
+  const newVal = vals[i];
+  const maxVal = Math.max(...vals);
+  const isDefault = BASE[i].assumptions.every(a => state[i][a.key] === a.default);
+
+  document.getElementById(`vsize-${i}`).textContent = fmtB(newVal);
+  document.getElementById(`vsize-${i}`).className = 'vsize' + (isDefault ? '' : ' changed');
+
+  const barFill = document.querySelector(`#verticals-list .vrow:nth-child(${i+1}) .bar-fill`);
+  if (barFill) barFill.style.width = Math.round((newVal / maxVal) * 100) + '%';
+
+  updateTotals(vals);
+};
+
+window.resetRow = function(i) {
+  BASE[i].assumptions.forEach(a => {
+    state[i][a.key] = a.default;
+    const el = document.getElementById(`aval-${i}-${a.key}`);
+    if (el) el.textContent = fmtVal(a.default, a.fmt);
+    const inputs = document.querySelectorAll(`#detail-${i} input[type=range]`);
+    inputs.forEach((inp, j) => { inp.value = BASE[i].assumptions[j].default; });
+  });
+  renderRows();
+};
+
+document.getElementById('reset-all').addEventListener('click', () => {
+  state = BASE.map(v => {
+    const vals = {}; v.assumptions.forEach(a => vals[a.key] = a.default); return vals;
+  });
+  renderRows();
+});
+
+renderRows();
+</script>
